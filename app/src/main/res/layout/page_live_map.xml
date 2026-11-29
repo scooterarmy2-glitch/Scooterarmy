@@ -2,7 +2,10 @@
 <!-- LIVE MAP page (look-pro) — swipe-right page from the speedometer.
      Dark Esri map, live chips on top (speed / distance / ride time /
      red LIVE badge while recording), bottom status pill.
-     No toolbar: the back chevron at the top-left returns to the speedo.
+     No toolbar: the BACK button at the top-left returns to the speedo.
+     Build #100: the old 40dp "‹" chevron replaced by a labeled 48dp
+     BACK button (same id, same wiring) — Casey asked for an obvious
+     back / exit button.
      Build #86: the chips row and the pill get code-built backgrounds
      (LiveMap init) — the old chip_pill / chip_pill_amber /
      status_pill_bg XMLs floored them at 1000px.
@@ -41,30 +44,48 @@
         android:layout_gravity="top"
         android:orientation="vertical">
 
-        <!-- Header: back chevron + title (real navigation, not decoration). -->
+        <!-- Header: BACK button + title (real navigation, not decoration).
+             Build #100: the old 40dp "‹" chevron is gone — Casey asked for
+             an obvious back / exit button. Same id (liveMapBack) and same
+             onBack() wiring in LiveMap.kt, so the tap does exactly what
+             the chevron did: back to the main screen. 48dp tall (tap
+             target), 104dp min width, "< BACK" in Orbitron 700 — the "<"
+             glyph IS in Orbitron (U+2039 "‹" is not, fontTools-verified),
+             so the chevron renders in the same font as the label. Left
+             edge aligned with the chips row (12dp). -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:gravity="center_vertical"
             android:orientation="horizontal"
-            android:paddingLeft="4dp"
+            android:paddingLeft="12dp"
             android:paddingTop="10dp"
             android:paddingRight="12dp"
             android:paddingBottom="4dp">
 
             <TextView
                 android:id="@+id/liveMapBack"
-                android:layout_width="40dp"
-                android:layout_height="40dp"
-                android:fontFamily="sans-serif"
+                android:layout_width="wrap_content"
+                android:layout_height="48dp"
+                android:minWidth="104dp"
+                android:background="@drawable/btn_back_map"
+                android:fontFamily="@font/orbitron_700"
                 android:gravity="center"
-                android:text="‹"
-                android:textColor="#00b4ff"
-                android:textSize="28sp" />
+                android:letterSpacing="0.2"
+                android:paddingLeft="16dp"
+                android:paddingRight="16dp"
+                android:shadowColor="#5900b4ff"
+                android:shadowDx="0"
+                android:shadowDy="0"
+                android:shadowRadius="8"
+                android:text="&lt; BACK"
+                android:textColor="#ffffff"
+                android:textSize="13sp" />
 
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:layout_marginLeft="12dp"
                 android:fontFamily="@font/orbitron_700"
                 android:letterSpacing="0.25"
                 android:text="LIVE MAP"
