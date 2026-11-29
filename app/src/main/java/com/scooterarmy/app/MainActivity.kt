@@ -450,12 +450,23 @@ class MainActivity : Activity() {
     // swiping broken. dispatchTouchEvent ALSO tracks the drag itself
     // (DOWN → UP, single-pointer only) and calls classifySwipeRelease
     // on release: a clearly-horizontal displacement switches pages even
-    // without fling velocity. Both paths call the same show functions,
-    // which are idempotent (guarded by liveMapVisible), so a fast fling
-    // firing both switches exactly once.
+    // without fling velocity. Build #98: that release path now ALSO
+    // requires swipe speed (>= 350 px/s average over the moving
+    // portion) — a slow map pan, however long, must never switch
+    // pages (Casey Nov 29, truck test). Both paths call the same show
+    // functions, which are idempotent (guarded by liveMapVisible), so
+    // a fast fling firing both switches exactly once.
     private var swipeDownX = 0f
     private var swipeDownY = 0f
     private var swipeTracking = false
+    // Build #98: motion timing for the release-path velocity gate — the
+    // eventTime of the ACTION_DOWN, and of the first ACTION_MOVE that
+    // moved past the motion slop (12px) from the down point. The
+    // release classifier divides displacement by (up - motion start),
+    // so a dwell before the stroke does NOT dilute the speed, and a
+    // slow map pan measures at its true panning speed.
+    private var swipeDownTimeMs = 0L
+    private var swipeMotionStartMs = -1L
     // Build #82: LAZY — an eager navGesture built with `this` runs during
     // Activity construction, before attach() sets the base context, and
     // GestureDetector's constructor touches ViewConfiguration/Resources
@@ -486,24 +497,41 @@ class MainActivity : Activity() {
     }
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
-        // Drag-release swipe tracking (Build #85): the slow-swipe half.
-        // dispatchTouchEvent sees every event before any child, and the
-        // ScrollView / gauge listeners cannot steal it. On UP, a
-        // clearly-horizontal displacement switches pages even if it
-        // never became a fling (see classifySwipeRelease, Models.kt).
-        // Multi-touch cancels the tracking, so pinch-zoom on the map
-        // never switches pages.
+        // Drag-release swipe tracking (Build #85, velocity gate Build
+        // #98): the slow-swipe half. dispatchTouchEvent sees every
+        // event before any child, and the ScrollView / gauge listeners
+        // cannot steal it. On UP, a clearly-horizontal displacement
+        // switches pages even if it never became a fling — but only
+        // if the drag moved at swipe speed (>= 350 px/s average over
+        // the moving portion, see classifySwipeRelease, Models.kt).
+        // A slow map pan, however long, never switches now. The
+        // motion clock starts at the first MOVE past the 12px slop,
+        // not at DOWN, so holding still before the stroke does not
+        // count against the swipe. Multi-touch cancels the tracking,
+        // so pinch-zoom on the map never switches pages.
         when (ev.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 swipeDownX = ev.x
                 swipeDownY = ev.y
+                swipeDownTimeMs = ev.eventTime
+                swipeMotionStartMs = -1L
                 swipeTracking = true
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (swipeTracking && swipeMotionStartMs < 0L &&
+                    (kotlin.math.abs(ev.x - swipeDownX) > 12f ||
+                        kotlin.math.abs(ev.y - swipeDownY) > 12f)
+                ) {
+                    swipeMotionStartMs = ev.eventTime
+                }
             }
             MotionEvent.ACTION_POINTER_DOWN -> swipeTracking = false
             MotionEvent.ACTION_UP -> {
                 if (swipeTracking) {
                     swipeTracking = false
-                    when (classifySwipeRelease(ev.x - swipeDownX, ev.y - swipeDownY)) {
+                    val motionMs = if (swipeMotionStartMs >= 0L)
+                        ev.eventTime - swipeMotionStartMs else 0L
+                    when (classifySwipeRelease(ev.x - swipeDownX, ev.y - swipeDownY, motionMs)) {
                         FlingDir.RIGHT -> if (!liveMapVisible) showLiveMapPage()
                         FlingDir.LEFT -> if (liveMapVisible) showMainPage()
                         FlingDir.NONE -> {}

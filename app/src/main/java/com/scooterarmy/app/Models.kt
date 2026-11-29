@@ -16,7 +16,7 @@ import kotlin.math.roundToInt
  * derive the label from BuildConfig.VERSION_CODE again: VERSION_CODE is 5
  * (the Play version code), so the header read "Build 5" on Builds #81/#82
  * even though the APK was Build #81/#82. Bump this constant every build. */
-const val BUILD_NUMBER = 97
+const val BUILD_NUMBER = 98
 
 /** Build #88 add-on: the "#" in "#SAMO" flashes while a ride is
  * recording — full blue <-> dimmed blue (the same rhythm as the STOP
@@ -537,35 +537,50 @@ fun classifyFling(dx: Float, dy: Float, vx: Float): FlingDir {
 }
 
 /**
- * Drag-release classifier (Build #85, TIGHTENED Build #94): the
- * slow-swipe half of the navigation. A fling needs velocity; a
- * deliberate drag does not — the old ViewPager2 switched pages on ANY
- * horizontal drag past its slop, and a slow drag that never becomes a
- * fling currently does NOTHING, which also reads as "swiping doesn't
- * work". On finger-up, if the total displacement is at least 280px
- * horizontally and at least 2.0x as far horizontally as vertically,
- * switch pages in that direction. No velocity gate: the displacement +
- * direction gates already reject taps (near-zero displacement) and
- * vertical scrolls (vertical-dominant).
+ * Drag-release classifier (Build #85, TIGHTENED Build #94, velocity gate
+ * Build #98): the slow-swipe half of the navigation. A fling needs
+ * velocity; a deliberate drag does not — the old ViewPager2 switched
+ * pages on ANY horizontal drag past its slop, and a slow drag that never
+ * becomes a fling currently does NOTHING, which also reads as "swiping
+ * doesn't work". On finger-up, if the total displacement is at least
+ * 280px horizontally and at least 2.0x as far horizontally as vertically,
+ * switch pages in that direction — BUT only if the drag was actually
+ * moving at swipe speed, not panning speed.
  *
- * WHY 280px / 2.0x (Casey Nov 24, driving): the #85 gates (100px /
- * 1.5x) fired on ordinary map pans — panning the live map sideways
- * IS a 100–250px mostly-horizontal drag, so looking around the map
- * kept throwing him back to the speedo. 280px is ~100dp on his phone
- * (~26% of the screen width): a deliberate thumb swipe is 300–500px,
- * a pan to look around is usually shorter, and a diagonal pan fails
- * the 2.0x ratio. Honest limit: a LONG, nearly-horizontal pan
- * (>280px, >2:1) still switches pages — that gesture is
- * indistinguishable from a swipe by distance + direction alone.
- * Pure, harness-tested — MainActivity.dispatchTouchEvent calls this on
- * ACTION_UP for single-pointer gestures only (multi-touch cancels it,
- * so pinch-zoom on the map never switches pages).
+ * WHY the velocity gate (Casey Nov 29, truck test on Build #97): the
+ * #94 gates (280px / 2.0x, no velocity) still fired on ordinary map
+ * pans — sliding the map around IS a slow, long, mostly-horizontal
+ * drag, so looking around the map kept throwing him back to the
+ * speedo. Distance + direction alone CANNOT separate a long pan from
+ * a swipe (that was the #94 honest limit), so Build #98 adds the one
+ * thing that can: speed. `motionMs` is the milliseconds of actual
+ * motion (finger-up time minus the time the finger first moved past
+ * the motion slop — MainActivity tracks it, so a dwell before the
+ * stroke does NOT dilute the speed; see scenario (k) in the sim).
+ * The gate is average horizontal speed >= 350 px/s.
+ *
+ * CALIBRATION: map pans run ~150–300 px/s (the reported failure was
+ * 300–500px at ~250–300 px/s); a deliberate thumb swipe runs
+ * 400–700 px/s (#85). 350 px/s is the midpoint of the 300–400 gap.
+ * Honest limits: (1) a FAST pan (>= 350 px/s) still switches pages —
+ * a fast pan is indistinguishable from a flick by any of these
+ * signals; to jump far across the map, drag in two slower moves or
+ * pinch out first. (2) a VERY slow deliberate drag (< 350 px/s)
+ * no longer switches at all — the #85-era "slow drag passes" is
+ * gone by design; flick it instead (even a short 120px flick works
+ * via classifyFling). Pure, harness-tested — MainActivity.
+ * dispatchTouchEvent calls this on ACTION_UP for single-pointer
+ * gestures only (multi-touch cancels it, so pinch-zoom on the map
+ * never switches pages via this path).
  */
-fun classifySwipeRelease(dx: Float, dy: Float): FlingDir {
+fun classifySwipeRelease(dx: Float, dy: Float, motionMs: Long): FlingDir {
     val adx = kotlin.math.abs(dx)
     val ady = kotlin.math.abs(dy)
     if (adx < 280f) return FlingDir.NONE
     if (adx < 2.0f * ady) return FlingDir.NONE
+    if (motionMs <= 0L) return FlingDir.NONE
+    val avgVx = adx / (motionMs / 1000f)
+    if (avgVx < 350f) return FlingDir.NONE
     return if (dx > 0) FlingDir.RIGHT else FlingDir.LEFT
 }
 
