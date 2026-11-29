@@ -1678,12 +1678,12 @@ class MainActivity : Activity() {
             ts = isoNow(startSnap),
             route = sessionRoute.toList()
         )
-        // Save first, then re-read immediately — the ride is in the store
-        // the moment STOP is hit, so the logs page shows it on open.
+        // Build #96: the save is a background write now (LogStore) — the
+        // in-memory list already holds the ride, so the logs page shows it
+        // on open with no re-read; the disk write follows, in order.
         rides.add(0, record)
         if (rides.size > 100) rides = rides.subList(0, 100)
         store.rides = rides
-        rides = store.rides
         Toast.makeText(
             this, "Ride saved ✓ — ${rides.size} ride${if (rides.size == 1) "" else "s"}",
             Toast.LENGTH_SHORT
