@@ -16,7 +16,7 @@ import kotlin.math.roundToInt
  * derive the label from BuildConfig.VERSION_CODE again: VERSION_CODE is 5
  * (the Play version code), so the header read "Build 5" on Builds #81/#82
  * even though the APK was Build #81/#82. Bump this constant every build. */
-const val BUILD_NUMBER = 96
+const val BUILD_NUMBER = 97
 
 /** Build #88 add-on: the "#" in "#SAMO" flashes while a ride is
  * recording — full blue <-> dimmed blue (the same rhythm as the STOP
@@ -617,6 +617,42 @@ fun followShouldCenterOnFix(mode: MapFollow, recording: Boolean, usable: Boolean
  * harness-tested. */
 fun panExceedsSlop(dxPx: Float, dyPx: Float, slopPx: Float): Boolean =
     dxPx * dxPx + dyPx * dyPx > slopPx * slopPx
+
+/** Center-on-open state (Build #97). Casey: "when maps open it should
+ * auto center to my location" — the map was opening on the Glasgow
+ * fallback instead of on him. The rule is ONE center per open, then
+ * the normal rules resume immediately, so the Build #94 complaint
+ * (the map snapping back while scrolling) stays fixed: after the
+ * open-center, an idle map never moves on its own again, and a
+ * recording map follows only until the next pan (#95).
+ *
+ * The state is one flag per LiveMap instance (`pendingOpenCenter`):
+ * true when the map opened with no fix yet and is waiting for the
+ * first usable fix after open. Pure, harness-tested — LiveMap.kt
+ * owns the Android events (show/hide, fixes, touches) and feeds
+ * them through these transitions. */
+/** On show: a fix already exists → center on it at once, nothing
+ * pending. No fix yet → wait for the first usable fix after open. */
+fun openCenterPendingAfterShow(hasFix: Boolean): Boolean = !hasFix
+
+/** On a fix arriving while the map is waiting: only a USABLE fix
+ * consumes the pending center — a bad fix must not spend it, the
+ * next usable fix still centers. */
+fun openCenterConsumedByFix(pending: Boolean, usable: Boolean): Boolean =
+    pending && usable
+
+/** A manual pan before any fix cancels the pending center outright —
+ * the user took the map somewhere on purpose, so the #94 rule wins
+ * and the later fix must NOT pull it back. */
+fun openCenterOnPan(pending: Boolean): Boolean = false
+
+/** Reopening the map resumes following, but ONLY if a ride is still
+ * recording and following was PAUSED (a pan, or the #95 swipe-away
+ * caveat where leaving the page pauses it). Any other state is
+ * unchanged — in particular, reopening an idle map never starts
+ * following, and a map already FOLLOWING stays FOLLOWING. */
+fun openCenterResumeFollow(recording: Boolean, mode: MapFollow): MapFollow =
+    if (recording && mode == MapFollow.PAUSED) MapFollow.FOLLOWING else mode
 
 /**
  * One channel of a pixel under the readability scrim (Build #81):

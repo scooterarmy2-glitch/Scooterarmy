@@ -35,10 +35,12 @@ fun liveStatusText(recording: Boolean, idleMin: Int): String {
  * rider — "it should snap to location". A manual pan pauses following
  * (follow-until-pan): the map stays where the user put it until the
  * home button tap, which recentres AND resumes following while
- * recording. When NOT recording the camera NEVER moves on its own
- * (Build #94 rule, kept): opening the map, scrolling, panning, fixes
- * arriving — the map stays put, and the home tap centres once without
- * starting following. The position dot and the route line still update
+ * recording. When NOT recording the camera moves exactly once per
+ * open (Build #97: the map centres on the last real fix when it
+ * becomes visible, or on the first usable fix after open if none
+ * exists yet) and NEVER again on its own (Build #94 rule, kept):
+ * scrolling, panning, and later fixes move nothing unless the home
+ * button is tapped. The position dot and the route line still update
  * live on every fix, so the rider's progress is always visible.
  * When not recording it shows just the current position, no trail, no
  * LIVE badge, no End pin. The End pin appears only once the ride is
@@ -105,6 +107,12 @@ class LiveMap(
      * (Build #88). Set on every fix, recording or not. Never a
      * fallback — if no fix has arrived yet, the button does nothing. */
     private var lastFix: GeoPoint? = null
+    /** Center-on-open wait (Build #97): true when the map page
+     * became visible with no fix yet, so the first usable fix after
+     * open centers it once. A manual pan before any fix clears it
+     * (the #94 rule wins); hiding the page clears it too. Each
+     * LiveMap (swipe page + landscape embed) tracks its own. */
+    private var pendingOpenCenter = false
 
     init {
         // Build #86: code-built brushed-steel backgrounds with zero
@@ -181,6 +189,12 @@ class LiveMap(
                     ) {
                         panMoved = true
                         followMode = followOnPan(followMode)
+                        // Build #97: a manual pan before any fix
+                        // cancels the pending open-center — the user
+                        // took the map somewhere on purpose, so the
+                        // #94 rule wins and the later fix must NOT
+                        // pull it back.
+                        pendingOpenCenter = openCenterOnPan(pendingOpenCenter)
                     }
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> panPointers = 0
@@ -210,6 +224,40 @@ class LiveMap(
         map.controller.setCenter(fix)
         followMode = followOnHome(followMode, recording)
         map.invalidate()
+    }
+
+    /** Build #97 — the map page just became visible (swipe-right to
+     * it, or the landscape embed just appeared on rotation). Center
+     * ONCE on the last real fix if one exists — Casey: "when maps
+     * open it should auto center to my location". No fix yet: wait
+     * for the first usable fix after open (pendingOpenCenter) —
+     * unless the user pans first, then the #94 rule wins and no
+     * centering happens. If a ride is still recording and following
+     * was paused (a pan, or the #95 swipe-away caveat where leaving
+     * the page pauses it), reopening ALSO resumes following from the
+     * centered position. Never the Glasgow fallback, never a fake.
+     * After this one center the normal rules resume immediately:
+     * recording → follow-until-pan (#95), idle → nothing moves on
+     * its own (#94). */
+    fun onShown() {
+        val fix = lastFix
+        if (fix != null) {
+            pendingOpenCenter = false
+            map.controller.setCenter(fix)
+            followMode = openCenterResumeFollow(recording, followMode)
+            map.invalidate()
+        } else {
+            pendingOpenCenter = openCenterPendingAfterShow(false)
+        }
+    }
+
+    /** Build #97 — the map page just became hidden (swipe back to
+     * the speedo, or the landscape embed just disappeared). A
+     * pending first-fix center is dropped: a fix that arrives while
+     * the map is hidden must not center it behind the user's back —
+     * the next open centers on the last fix anyway. */
+    fun onHidden() {
+        pendingOpenCenter = false
     }
 
     fun onResume() = map.onResume()
@@ -249,6 +297,17 @@ class LiveMap(
         timeVal?.text = fmtDur(rideSeconds)
         val pos = GeoPoint(f.lat, f.lon)
         lastFix = pos
+        // Build #97: center once on open — if the map opened with no
+        // fix yet (pendingOpenCenter), the first USABLE fix after
+        // open centers it once. A bad fix does NOT consume the
+        // pending center (the next usable fix still centers). If a
+        // ride is still recording, centering here ALSO resumes
+        // following (reopening resolves the #95 swipe-away caveat).
+        if (openCenterConsumedByFix(pendingOpenCenter, usable)) {
+            pendingOpenCenter = false
+            map.controller.setCenter(pos)
+            followMode = openCenterResumeFollow(recording, followMode)
+        }
         // Heading arrow only while actually moving — a stopped chip can
         // keep reporting its last bearing, which would point a lie.
         positionOverlay.setPosition(pos, if (speedMph >= 1.0) f.bearingDeg else null)
@@ -266,13 +325,15 @@ class LiveMap(
         // Build #95: follow-while-recording — on each new usable fix
         // the camera snaps to the rider, but ONLY while recording AND
         // following (a manual pan pauses it until the home tap) AND
-        // the fix is usable. When not recording the camera NEVER
-        // moves on its own (Build #94 rule, kept): the #94 complaint
-        // was the map snapping back on first open while scrolling,
-        // and that stays fixed — fixes, pans and opens move nothing
-        // unless the home button is tapped. The position dot, the
-        // route line and the chips still update live on every fix —
-        // only the camera is gated.
+        // the fix is usable. Build #97: opening the map centres it
+        // ONCE (onShown, or the pending branch above) — after that
+        // one center, when not recording the camera NEVER moves on
+        // its own again (Build #94 rule, kept): the #94 complaint was
+        // the map snapping back repeatedly while scrolling, and that
+        // stays fixed — fixes and pans after open move nothing unless
+        // the home button is tapped. The position dot, the route line
+        // and the chips still update live on every fix — only the
+        // camera is gated.
         if (followShouldCenterOnFix(followMode, recording, usable)) {
             map.controller.setCenter(pos)
         }

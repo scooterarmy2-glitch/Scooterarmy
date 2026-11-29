@@ -85,6 +85,13 @@ class MainActivity : Activity() {
     private lateinit var liveRoot: View
     /** True while the live map is the visible page. */
     private var liveMapVisible = false
+    /** Build #97: whether the landscape map column (landPanel) was
+     * visible on the previous applyChromeVisibility pass. The
+     * landscape embed's center-on-open fires ONLY on the false→true
+     * edge — applyChromeVisibility runs on every fix/session tick,
+     * so without the edge the map would recenter on every pass and
+     * the #94 no-snap rule would be gone. */
+    private var landPanelWasVisible = false
 
     // ── GPS engine ──────────────────────────────────────────────
     private var locMgr: LocationManager? = null
@@ -409,6 +416,9 @@ class MainActivity : Activity() {
         // available" placeholders never sit there while real tiles are
         // one request away.
         liveMap.refresh()
+        // Build #97: the map just opened — center it once on the last
+        // real fix (or wait for the first usable fix after open).
+        liveMap.onShown()
     }
 
     /** Show the speedometer (swipe-left from the map, or back chevron). */
@@ -417,6 +427,10 @@ class MainActivity : Activity() {
         liveMapVisible = false
         liveRoot.visibility = View.GONE
         binding.scrollView.visibility = View.VISIBLE
+        // Build #97: a pending first-fix center is dropped with the
+        // page — a fix arriving while the map is hidden must not
+        // center it behind the user's back.
+        liveMap.onHidden()
         // The chrome pass re-asserts the portrait layout on return, so a
         // rotation or fullscreen toggle while the map was up cannot leave
         // the speedo in a stale state.
@@ -699,7 +713,22 @@ class MainActivity : Activity() {
         // Build #91: the landscape map was created while GONE — force
         // a tile re-request + redraw the moment it becomes visible,
         // same as the swipe page does in showLiveMapPage().
-        if (landscapePanel) landLiveMap?.refresh()
+        if (landscapePanel) {
+            landLiveMap?.refresh()
+            // Build #97: the landscape embed just appeared (rotation
+            // into landscape) — center it once on the last real fix,
+            // same rule as the swipe page. Edge-triggered only: this
+            // pass runs on every fix/session tick, so only the
+            // false→true transition counts as "opened" — otherwise
+            // the map would recenter on every chrome pass and the
+            // #94 no-snap rule would be gone.
+            if (!landPanelWasVisible) landLiveMap?.onShown()
+        } else if (landPanelWasVisible) {
+            // Build #97: the embed just disappeared — drop any
+            // pending first-fix center with it.
+            landLiveMap?.onHidden()
+        }
+        landPanelWasVisible = landscapePanel
         binding.gaugeRow.orientation =
             if (landscapePanel) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
         binding.gaugeRow.gravity =
