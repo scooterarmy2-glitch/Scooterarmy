@@ -351,6 +351,30 @@
                             android:text="Not recording"
                             android:textColor="#00b4ff"
                             android:textSize="12sp" />
+
+                        <!-- Home / reposition button (Build #95): the
+                             landscape embed had none, so a pan paused
+                             following with no way back until the next
+                             ride — the swipe page's button is the only
+                             resume. Same style as the swipe page's
+                             home button (48dp, btn_home_bg,
+                             ic_home_target), bottom-right above the
+                             pill. LiveMap wires it up itself (the
+                             lookup is null-safe); it centres on the
+                             last real fix and resumes following while
+                             recording, exactly like the swipe page. -->
+                        <ImageButton
+                            android:id="@+id/liveHomeBtn"
+                            android:layout_width="48dp"
+                            android:layout_height="48dp"
+                            android:layout_gravity="bottom|end"
+                            android:layout_marginEnd="16dp"
+                            android:layout_marginBottom="76dp"
+                            android:background="@drawable/btn_home_bg"
+                            android:contentDescription="Center map on my location"
+                            android:padding="12dp"
+                            android:scaleType="centerInside"
+                            android:src="@drawable/ic_home_target" />
                     </FrameLayout>
 
                     <!-- COMPACT TRIP STATS: same trip box as portrait
