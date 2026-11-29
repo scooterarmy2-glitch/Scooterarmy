@@ -16,7 +16,7 @@ import kotlin.math.roundToInt
  * derive the label from BuildConfig.VERSION_CODE again: VERSION_CODE is 5
  * (the Play version code), so the header read "Build 5" on Builds #81/#82
  * even though the APK was Build #81/#82. Bump this constant every build. */
-const val BUILD_NUMBER = 100
+const val BUILD_NUMBER = 101
 
 /** Build #88 add-on: the "#" in "#SAMO" flashes while a ride is
  * recording — full blue <-> dimmed blue (the same rhythm as the STOP
@@ -749,6 +749,20 @@ fun fmtDur(totalSec: Int): String {
     val s = totalSec % 60
     return if (h > 0) "$h:${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}"
     else "$m:${s.toString().padStart(2, '0')}"
+}
+
+/** Build #101 — seconds the map RIDE TIME chip shows for a ride that
+ *  started at [startMs] (null = no ride running). 0 while idle: the
+ *  chip must ONLY count while a ride is started. Root cause of the
+ *  #101 bug: stopSession() never cleared the session start, so
+ *  sessionSeconds() kept recomputing a growing elapsed from the stale
+ *  start on every GPS fix after the ride ended (LiveMap.onFix writes
+ *  the chip on every fix, recording or not) — the timer zeroed on the
+ *  next start and counted again while idle. Clearing the start on STOP
+ *  makes this return 0, so onFix writes 0:00 and it stays frozen. */
+fun rideSecondsFor(startMs: Long?, nowMs: Long): Int {
+    if (startMs == null) return 0
+    return Math.round((nowMs - startMs) / 1000.0).toInt()
 }
 
 fun rideName(date: Date): String =

@@ -544,11 +544,10 @@ class MainActivity : Activity() {
         return super.dispatchTouchEvent(ev)
     }
 
-    /** Seconds since the current ride started (0 when not recording). */
-    private fun sessionSeconds(): Int {
-        val start = sessionStart ?: return 0
-        return Math.round((Date().time - start.time) / 1000.0).toInt()
-    }
+    /** Seconds since the current ride started (0 when not recording).
+     *  Build #101: delegates to rideSecondsFor — 0 while idle. */
+    private fun sessionSeconds(): Int =
+        rideSecondsFor(sessionStart?.time, Date().time)
 
     override fun onResume() {
         super.onResume()
@@ -1698,6 +1697,15 @@ class MainActivity : Activity() {
         val durSec = Math.round((endTime.time - startSnap.time) / 1000.0).toInt()
         val topSpdSnap = sessionTopSpd
         val distSnap = sessionDist
+
+        // Build #101: STOP clears the session start (snapshots above
+        // already hold the ride's finals for the record below). The
+        // old code never cleared it, so sessionSeconds() kept growing
+        // from the stale start and onFix rewrote the map RIDE TIME
+        // chip with a growing value on every GPS fix after the ride
+        // ended. Cleared, the chip reads 0:00 and stays frozen while
+        // idle; the next START sets a fresh start and it counts again.
+        sessionStart = null
 
         sessionActive = false
         uiHandler.removeCallbacks(liveTick)

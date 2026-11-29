@@ -375,6 +375,14 @@ class LiveMap(
                 map, last, Color.parseColor("#ff2200"), "End"
             ).also { map.overlays.add(it) }
         }
+        // Build #101: STOP resets the RIDE TIME chip to 0:00 at once —
+        // the chip must ONLY count while a ride is started. MainActivity
+        // clears the session start too, so the next onFix writes 0:00
+        // and it stays frozen while idle; this line covers the gap
+        // before the next GPS fix (and the no-fix case, e.g. indoors).
+        // Same class serves the swipe page and the landscape embed, so
+        // one change covers both.
+        timeVal?.text = fmtDur(0)
         setRecording(false)
         map.invalidate()
     }
