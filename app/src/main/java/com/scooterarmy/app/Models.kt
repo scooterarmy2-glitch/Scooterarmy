@@ -16,7 +16,7 @@ import kotlin.math.roundToInt
  * derive the label from BuildConfig.VERSION_CODE again: VERSION_CODE is 5
  * (the Play version code), so the header read "Build 5" on Builds #81/#82
  * even though the APK was Build #81/#82. Bump this constant every build. */
-const val BUILD_NUMBER = 94
+const val BUILD_NUMBER = 95
 
 /** Build #88 add-on: the "#" in "#SAMO" flashes while a ride is
  * recording — full blue <-> dimmed blue (the same rhythm as the STOP
@@ -568,6 +568,55 @@ fun classifySwipeRelease(dx: Float, dy: Float): FlingDir {
     if (adx < 2.0f * ady) return FlingDir.NONE
     return if (dx > 0) FlingDir.RIGHT else FlingDir.LEFT
 }
+
+/** Live-map camera follow state (Build #95). The map follows the rider
+ * ONLY while a ride is recording AND following is on. A manual pan
+ * pauses it; the home button resumes it (while recording); stopping
+ * the ride turns it off. Pure, harness-tested — LiveMap.kt owns the
+ * Android events (fixes, touches, buttons) and feeds them through
+ * these transitions, so the rule is the same on both LiveMap instances
+ * (swipe page + landscape embed). */
+enum class MapFollow { OFF, FOLLOWING, PAUSED }
+
+/** A new ride starts following the rider immediately — the map snaps
+ * to the rider on session start and on each usable fix after that. */
+fun followOnSessionStart(): MapFollow = MapFollow.FOLLOWING
+
+/** Ride stopped: following ends. The camera never moves on its own
+ * again until the next ride starts (or the home tap, which centres
+ * once but does NOT resume following when not recording). */
+fun followOnSessionStop(): MapFollow = MapFollow.OFF
+
+/** A manual pan/scroll of the map pauses following — the map stays
+ * where the user put it and later fixes do NOT recenter it. Any
+ * other state is unchanged (panning while idle or already paused is
+ * a no-op). */
+fun followOnPan(mode: MapFollow): MapFollow =
+    if (mode == MapFollow.FOLLOWING) MapFollow.PAUSED else mode
+
+/** Home / recenter tap: resumes following, but ONLY if a ride is
+ * still recording. When not recording it centres once on the last
+ * real fix and stays OFF — the next fix must NOT move the map. */
+fun followOnHome(mode: MapFollow, recording: Boolean): MapFollow =
+    if (recording) MapFollow.FOLLOWING else MapFollow.OFF
+
+/** Whether a new fix recenters the camera: only while recording AND
+ * following AND the fix is usable — the app's own usable definition
+ * from handleFix (Doppler speed present, accuracy within ACC_REJECT,
+ * no speed-accuracy rejection, no spike). A paused map, an idle map,
+ * or a bad fix never moves the camera. */
+fun followShouldCenterOnFix(mode: MapFollow, recording: Boolean, usable: Boolean): Boolean =
+    recording && usable && mode == MapFollow.FOLLOWING
+
+/** Manual-pan detector (Build #95): a single-pointer drag whose
+ * displacement from the touch-down point exceeds the touch slop
+ * counts as the user moving the map on purpose. Taps (near-zero
+ * displacement) and multi-touch gestures (pinch-zoom — LiveMap only
+ * calls this for single-pointer drags) never pause following.
+ * `slopPx` is the slop in px (8dp at the device density). Pure,
+ * harness-tested. */
+fun panExceedsSlop(dxPx: Float, dyPx: Float, slopPx: Float): Boolean =
+    dxPx * dxPx + dyPx * dyPx > slopPx * slopPx
 
 /**
  * One channel of a pixel under the readability scrim (Build #81):

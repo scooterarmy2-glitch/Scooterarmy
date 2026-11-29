@@ -1273,16 +1273,19 @@ class MainActivity : Activity() {
         sessionLastPos = f.lat to f.lon
 
         // Live map page: current speed/distance/time + the route as it grows.
+        // Build #95: `usable` is passed through so the camera only ever
+        // chases a usable fix — a bad fix updates the dot/chips but
+        // never moves the map.
         if (::liveMap.isInitialized) {
             liveMap.onFix(
                 f, sessionActive, currentSpd, sessionDist / 1609.34,
-                sessionSeconds(), sessionRoute
+                sessionSeconds(), sessionRoute, usable
             )
         }
         // Build #91: the landscape map gets the same fix.
         landLiveMap?.onFix(
             f, sessionActive, currentSpd, sessionDist / 1609.34,
-            sessionSeconds(), sessionRoute
+            sessionSeconds(), sessionRoute, usable
         )
 
         setSdot("active")

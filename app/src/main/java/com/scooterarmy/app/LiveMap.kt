@@ -4,6 +4,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
+import android.view.MotionEvent
 import android.view.View
 import android.widget.TextView
 import org.osmdroid.util.GeoPoint
@@ -29,14 +30,19 @@ fun liveStatusText(recording: Boolean, idleMin: Int): String {
  * Live map page (look-pro) — swipe-right from the speedometer, swipe back
  * (or tap ‹) to return. Draws the current ride's route LIVE in blue as
  * the fixes come in, reusing the ride's recorded route points — no second
- * recording pipeline. The map NEVER moves on its own (Build #94): no
- * follow-while-recording, no first-fix centering — it stays exactly
- * where the user put it and recenters ONLY on the home button tap.
- * The position dot and the route line still update live on every fix,
- * so the rider's progress is always visible; the camera just doesn't
- * chase it. When not recording it shows just the current position, no
- * trail, no LIVE badge, no End pin. The End pin appears only once the
- * ride is stopped.
+ * recording pipeline. The camera FOLLOWS the rider while a ride is
+ * recording (Build #95): on each new usable fix the map centres on the
+ * rider — "it should snap to location". A manual pan pauses following
+ * (follow-until-pan): the map stays where the user put it until the
+ * home button tap, which recentres AND resumes following while
+ * recording. When NOT recording the camera NEVER moves on its own
+ * (Build #94 rule, kept): opening the map, scrolling, panning, fixes
+ * arriving — the map stays put, and the home tap centres once without
+ * starting following. The position dot and the route line still update
+ * live on every fix, so the rider's progress is always visible.
+ * When not recording it shows just the current position, no trail, no
+ * LIVE badge, no End pin. The End pin appears only once the ride is
+ * stopped.
  *
  * Touch note (Build #85): the page is a direct child of rootLayout, NOT
  * a ViewPager2 page any more (the pager is gone since Build #81) — the
@@ -79,6 +85,22 @@ class LiveMap(
     private var endMarker: Marker? = null
     private var lastRouteSize = -1
     private var recording = false
+    /** Camera follow state (Build #95): FOLLOWING while a ride is
+     * recording and the user has not panned away, PAUSED after a
+     * manual pan (resumed by the home tap while recording), OFF
+     * otherwise. Transitions live in Models.kt (pure, harness-tested);
+     * this field is the instance's current state — each LiveMap
+     * (swipe page + landscape embed) tracks its own, so panning one
+     * never pauses the other. */
+    private var followMode: MapFollow = MapFollow.OFF
+    /** Manual-pan tracking for follow-until-pan (Build #95): the
+     * touch-down point and live pointer count. A single-pointer drag
+     * past the touch slop (8dp) pauses following; taps and
+     * multi-touch (pinch-zoom) never do. */
+    private var panDownX = 0f
+    private var panDownY = 0f
+    private var panPointers = 0
+    private var panMoved = false
     /** Last known real GPS fix, for the home / reposition button
      * (Build #88). Set on every fix, recording or not. Never a
      * fallback — if no fix has arrived yet, the button does nothing. */
@@ -133,6 +155,38 @@ class LiveMap(
         // on top of the labels).
         EsriDarkTiles.addLabelsOverlay(map)
         map.overlays.add(positionOverlay)
+        // Build #95: follow-until-pan — a manual single-pointer drag
+        // past the touch slop pauses following (Models.followOnPan).
+        // The listener returns false, so the MapView still handles the
+        // touch itself (pan/zoom work exactly as before); this only
+        // watches. Multi-touch (pinch-zoom) never pauses following,
+        // and programmatic recentering never generates touch events,
+        // so it can never pause itself. Note: a swipe that switches
+        // pages starts as a drag on the map, so leaving the page also
+        // pauses following — the home tap resumes it on return.
+        val panSlopPx = 8f * density
+        map.setOnTouchListener { _, ev ->
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    panDownX = ev.x
+                    panDownY = ev.y
+                    panPointers = 1
+                    panMoved = false
+                }
+                MotionEvent.ACTION_POINTER_DOWN -> panPointers++
+                MotionEvent.ACTION_POINTER_UP -> if (panPointers > 0) panPointers--
+                MotionEvent.ACTION_MOVE -> {
+                    if (panPointers == 1 && !panMoved &&
+                        panExceedsSlop(ev.x - panDownX, ev.y - panDownY, panSlopPx)
+                    ) {
+                        panMoved = true
+                        followMode = followOnPan(followMode)
+                    }
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> panPointers = 0
+            }
+            false
+        }
         root.findViewById<View>(R.id.liveMapBack)?.setOnClickListener { onBack() }
         // Build #88: home / reposition button — centres the map on the
         // last known fix at the current zoom. No fix yet = no-op.
@@ -147,13 +201,14 @@ class LiveMap(
 
     /** Home button: re-centre on the last known real fix at the current
      * zoom. Real location only — never the Glasgow fallback, never a
-     * fake. No fix yet: nothing happens. Build #94: this is now the
-     * ONLY way the map recenters — no follow-while-recording, no
-     * first-fix centering — so it matters while recording too: tap it
-     * any time to jump back to the rider after panning away. */
+     * fake. No fix yet: nothing happens. Build #95: the tap ALSO
+     * resumes following, but only if a ride is still recording — when
+     * not recording it centres once and following stays OFF, so the
+     * next fix does NOT move the map (the Build #94 rule, kept). */
     fun recenter() {
         val fix = lastFix ?: return
         map.controller.setCenter(fix)
+        followMode = followOnHome(followMode, recording)
         map.invalidate()
     }
 
@@ -176,14 +231,18 @@ class LiveMap(
     }
     fun onDestroy() = map.onDetach()
 
-    /** Called on every GPS fix from MainActivity.handleFix. */
+    /** Called on every GPS fix from MainActivity.handleFix. `usable`
+     * is handleFix's own verdict (Doppler speed present, accuracy
+     * within ACC_REJECT, no speed-accuracy rejection, no spike) —
+     * passed in so the camera never chases a bad fix. */
     fun onFix(
         f: FixData,
         recording: Boolean,
         speedMph: Double,
         distMi: Double,
         rideSeconds: Int,
-        route: List<RoutePoint>
+        route: List<RoutePoint>,
+        usable: Boolean
     ) {
         speedVal?.text = "${speedMph.roundToInt()} mph"
         distVal?.text = String.format(Locale.US, "%.1f mi", distMi)
@@ -204,15 +263,19 @@ class LiveMap(
                 ).also { map.overlays.add(it) }
             }
         }
-        // Build #94: NO automatic recentering anywhere in onFix — the
-        // old code followed the rider on every fix while recording AND
-        // snapped to the first fix when not recording (centeredOnce),
-        // so any scroll/pan was undone within a second and Casey
-        // reported (Nov 24) the map "keeps snapping back to current
-        // location on first open, when I scroll". The camera moves
-        // ONLY on the home button (recenter() above) or the user's
-        // own pan/zoom. The position dot, the route line and the chips
-        // still update live on every fix — only the camera is still.
+        // Build #95: follow-while-recording — on each new usable fix
+        // the camera snaps to the rider, but ONLY while recording AND
+        // following (a manual pan pauses it until the home tap) AND
+        // the fix is usable. When not recording the camera NEVER
+        // moves on its own (Build #94 rule, kept): the #94 complaint
+        // was the map snapping back on first open while scrolling,
+        // and that stays fixed — fixes, pans and opens move nothing
+        // unless the home button is tapped. The position dot, the
+        // route line and the chips still update live on every fix —
+        // only the camera is gated.
+        if (followShouldCenterOnFix(followMode, recording, usable)) {
+            map.controller.setCenter(pos)
+        }
         map.invalidate()
     }
 
@@ -230,12 +293,21 @@ class LiveMap(
         endMarker = null
         lastRouteSize = -1
         routeLine.setPoints(emptyList())
+        // Build #95: a new ride starts following immediately — and
+        // snaps to the rider at once on the last real fix (never the
+        // Glasgow fallback), so the map is already on the rider
+        // before the next fix arrives ~1s later.
+        followMode = followOnSessionStart()
+        lastFix?.let { map.controller.setCenter(it) }
         setRecording(true)
         map.invalidate()
     }
 
     fun onSessionStop() {
         recording = false
+        // Build #95: following ends with the ride — the camera never
+        // moves on its own again until the next ride starts.
+        followMode = followOnSessionStop()
         val last = routeLine.points.lastOrNull()
         if (last != null && endMarker == null) {
             endMarker = RouteMapDialog.pinMarker(
