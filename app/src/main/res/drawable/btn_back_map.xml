@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- BACK button on the live map page (Build #100): Casey asked for an
+     obvious back / exit button — the old 40dp "‹" chevron was too
+     small to find. Same recipe as btn_start (Build #89): solid
+     #080808 fill, bright LED-blue 2dp edge, 4dp corners matching the
+     panels, bright top edge. Shape drawable only — no <bitmap> layer,
+     so no intrinsic minimum size (the Build #79 bitmap-floor defect
+     cannot come back through this file). -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <shape android:shape="rectangle">
+            <solid android:color="#080808" />
+            <stroke android:width="2dp" android:color="#00b4ff" />
+            <corners android:radius="4dp" />
+        </shape>
+    </item>
+    <!-- Bright top edge so the button reads as lit metal. Inset 4dp
+         each side so the strip never pokes past the rounded corners. -->
+    <item android:left="4dp" android:right="4dp" android:top="0dp" android:height="1dp" android:gravity="top">
+        <shape android:shape="rectangle">
+            <solid android:color="#59ffffff" />
+        </shape>
+    </item>
+</layer-list>
