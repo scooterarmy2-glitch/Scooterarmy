@@ -16,7 +16,7 @@ import kotlin.math.roundToInt
  * derive the label from BuildConfig.VERSION_CODE again: VERSION_CODE is 5
  * (the Play version code), so the header read "Build 5" on Builds #81/#82
  * even though the APK was Build #81/#82. Bump this constant every build. */
-const val BUILD_NUMBER = 98
+const val BUILD_NUMBER = 99
 
 /** Build #88 add-on: the "#" in "#SAMO" flashes while a ride is
  * recording — full blue <-> dimmed blue (the same rhythm as the STOP
@@ -509,28 +509,34 @@ enum class FlingDir { NONE, RIGHT, LEFT }
 
 /**
  * Swipe classifier for the main screen ↔ live map navigation (Build #81,
- * loosened Build #85, TIGHTENED Build #94): a deliberate horizontal fling,
- * not a vertical scroll and not a tap. `dx`/`dy` are the fling's total
- * displacement in px, `vx` its horizontal velocity in px/s. Thresholds
- * (Build #94): at least 120px horizontally, at least 2.0x as far
- * horizontally as vertically, and at least 400 px/s horizontally.
+ * loosened Build #85, TIGHTENED Build #94, distance floor UNIFIED
+ * Build #99): a deliberate horizontal fling, not a vertical scroll and
+ * not a tap. `dx`/`dy` are the fling's total displacement in px, `vx`
+ * its horizontal velocity in px/s. Thresholds (Build #99): at least
+ * 280px horizontally, at least 2.0x as far horizontally as vertically,
+ * and at least 400 px/s horizontally — the SAME 280px floor as
+ * classifySwipeRelease, so NO gesture shorter than 280px switches pages
+ * on either path.
  *
- * WHY TIGHTENED (Casey Nov 24, driving): swiping back from the live map
- * was too sensitive — panning the map IS a horizontal drag, and the #85
- * gates (60px / 1.5x / 400 px/s) let an ordinary map pan flick switch
- * pages. A deliberate thumb swipe is 300–500px and nearly horizontal
- * (ratio 3x+), a map pan is usually shorter or more diagonal, so 120px /
- * 2.0x separates them while a real swipe still passes first try. The
- * velocity gate stays 400 px/s (a casual deliberate swipe is 400–700
- * px/s); slow deliberate swipes are caught by classifySwipeRelease
- * (distance + direction only, no velocity gate). Pure, harness-tested —
+ * WHY (Casey Nov 29, truck test on Build #98): sliding the map left
+ * STILL went back to the main screen with the slightest slide. #98
+ * gated the drag-release path (280px + 350 px/s), but a short quick
+ * nudge of the map — 120px+ at 400+ px/s — sailed through THIS path,
+ * whose floor was still the #94 120px. A map nudge IS a short fast
+ * flick; below 280px no distance/velocity signal can tell a nudge
+ * from a deliberate short flick, so the floor moves up to where a real
+ * thumb swipe lives: a deliberate swipe is 300–500px and nearly
+ * horizontal (ratio 3x+), and 400–700 px/s, so 280px / 2.0x / 400 px/s
+ * still passes first try while a slight slide never switches. Slow
+ * deliberate swipes are caught by classifySwipeRelease (280px + 2.0x
+ * + 350 px/s average over the moving portion). Pure, harness-tested —
  * the gesture detector in MainActivity only calls showLiveMapPage /
  * showMainPage when this returns RIGHT/LEFT.
  */
 fun classifyFling(dx: Float, dy: Float, vx: Float): FlingDir {
     val adx = kotlin.math.abs(dx)
     val ady = kotlin.math.abs(dy)
-    if (adx < 120f) return FlingDir.NONE
+    if (adx < 280f) return FlingDir.NONE
     if (adx < 2.0f * ady) return FlingDir.NONE
     if (kotlin.math.abs(vx) < 400f) return FlingDir.NONE
     return if (dx > 0) FlingDir.RIGHT else FlingDir.LEFT
@@ -567,8 +573,9 @@ fun classifyFling(dx: Float, dy: Float, vx: Float): FlingDir {
  * signals; to jump far across the map, drag in two slower moves or
  * pinch out first. (2) a VERY slow deliberate drag (< 350 px/s)
  * no longer switches at all — the #85-era "slow drag passes" is
- * gone by design; flick it instead (even a short 120px flick works
- * via classifyFling). Pure, harness-tested — MainActivity.
+ * gone by design; flick it instead (a 280px+ flick at 400+ px/s works
+ * via classifyFling — a flick shorter than 280px does NOT switch on
+ * either path now, Build #99). Pure, harness-tested — MainActivity.
  * dispatchTouchEvent calls this on ACTION_UP for single-pointer
  * gestures only (multi-touch cancels it, so pinch-zoom on the map
  * never switches pages via this path).
