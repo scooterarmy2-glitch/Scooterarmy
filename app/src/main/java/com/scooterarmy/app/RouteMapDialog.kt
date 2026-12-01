@@ -313,6 +313,20 @@ object RouteMapDialog {
         // of it, both drawn as one continuous Path (Polyline(map,
         // true)) so no per-segment clipping edge case can drop a
         // stretch of the line.
+        // Build #103: the labels overlay goes down BEFORE the route.
+        // The Esri World_Transportation reference layer is ONE layer —
+        // it draws road centerlines + shields + labels together — so
+        // with it on top (the Build #89 order) its white road stroke
+        // drew over the blue route: a white stripe down the middle of
+        // the line on Burkesville Rd / Green Valley Rd (Casey's Dec 1
+        // screenshot, 09:39 AM ride). Under the route the white stroke
+        // is hidden by the casing + blue, and the route is solid end
+        // to end. Trade-off, stated plainly: street names that sit
+        // exactly on the route are now partly covered by the blue line
+        // where the route runs along that street; names stay readable
+        // everywhere the route doesn't cover them. The route is the
+        // thing that must read.
+        EsriDarkTiles.addLabelsOverlay(map)
         val density = context.resources.displayMetrics.density
         val casing = Polyline(map, true).apply {
             setPoints(points)
@@ -326,12 +340,6 @@ object RouteMapDialog {
             width = 7f * density
         }
         map.overlays.add(line)
-        // Build #89: street labels ABOVE the route — the labels are
-        // baked into the base tiles, so the polyline always covered
-        // them. The transportation reference overlay draws its own
-        // street names on top of the route (added after the line,
-        // before the pins, so the pins still sit on top of everything).
-        EsriDarkTiles.addLabelsOverlay(map)
         map.overlays.add(pinMarker(map, points.first(), Color.parseColor("#39ff14"), "Start"))
         map.overlays.add(pinMarker(map, points.last(), Color.parseColor("#ff2200"), "End"))
 

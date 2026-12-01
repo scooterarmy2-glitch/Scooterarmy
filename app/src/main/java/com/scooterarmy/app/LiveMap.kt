@@ -176,13 +176,13 @@ class LiveMap(
         // zoom the map allows, pinch-in to 18 unchanged.
         map.controller.setCenter(GeoPoint(37.006, -85.921))
         map.controller.setZoom(15.0)
+        // Build #103: labels overlay BEFORE the route — same reason
+        // as the route dialog: the reference layer's white road
+        // stroke was striping the blue route on device. Under the
+        // route it is hidden; the position dot and pins stay on top.
+        EsriDarkTiles.addLabelsOverlay(map)
         map.overlays.add(routeLineCasing)
         map.overlays.add(routeLine)
-        // Build #89: street labels above the live route — same
-        // reference overlay as the route dialog (added after the route
-        // line, before the position dot and pins, so the dot/pins stay
-        // on top of the labels).
-        EsriDarkTiles.addLabelsOverlay(map)
         map.overlays.add(positionOverlay)
         // Build #95: follow-until-pan — a manual single-pointer drag
         // past the touch slop pauses following (Models.followOnPan).
