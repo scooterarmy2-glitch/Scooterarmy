@@ -1327,22 +1327,6 @@
         </LinearLayout>
     </ScrollView>
 
-    <!-- SPEED ALERT BANNER -->
-    <TextView
-        android:id="@+id/alertBanner"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_gravity="top"
-        android:background="#ff2200"
-        android:fontFamily="@font/orbitron_900"
-        android:gravity="center_horizontal"
-        android:padding="10dp"
-        android:letterSpacing="0.15"
-        android:text="⚠ OVER SPEED LIMIT"
-        android:textColor="#ffffff"
-        android:textSize="16sp"
-        android:visibility="gone" />
-
     <!-- FULLSCREEN HINT -->
     <TextView
         android:id="@+id/fsHint"

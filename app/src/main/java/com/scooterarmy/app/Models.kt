@@ -16,7 +16,7 @@ import kotlin.math.roundToInt
  * derive the label from BuildConfig.VERSION_CODE again: VERSION_CODE is 5
  * (the Play version code), so the header read "Build 5" on Builds #81/#82
  * even though the APK was Build #81/#82. Bump this constant every build. */
-const val BUILD_NUMBER = 103
+const val BUILD_NUMBER = 104
 
 /** Build #88 add-on: the "#" in "#SAMO" flashes while a ride is
  * recording — full blue <-> dimmed blue (the same rhythm as the STOP
@@ -785,6 +785,20 @@ fun speedAlertLatch(alertOn: Boolean, spdMph: Double, limitMph: Double): Boolean
  * fix re-applies it if still over).
  */
 fun speedAlertFlashNext(over: Boolean, hidden: Boolean): Boolean = over && !hidden
+
+/**
+ * Big speed digit color by speed ratio (Build #87 rule, extracted
+ * verbatim in Build #104 so the display and the alert-flash restore
+ * agree exactly): white below 60% of gauge max, LED blue to 85%,
+ * LED red above — red past 85% is over-limit, which is where red
+ * belongs. The alert flash overrides this while over; the falling
+ * edge restores it.
+ */
+fun speedDigitColorHex(ratio: Double): String = when {
+    ratio > 0.85 -> "#ff2d1a"
+    ratio > 0.6 -> "#00b4ff"
+    else -> "#ffffff"
+}
 
 fun rideName(date: Date): String =
     SimpleDateFormat("EEE, MMM d hh:mm a", Locale.US).format(date)
