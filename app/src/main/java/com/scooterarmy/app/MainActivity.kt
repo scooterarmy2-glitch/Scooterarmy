@@ -1335,13 +1335,13 @@ class MainActivity : Activity() {
         if (::liveMap.isInitialized) {
             liveMap.onFix(
                 f, sessionActive, currentSpd, sessionDist / 1609.34,
-                sessionSeconds(), sessionRoute, usable
+                sessionSeconds(), sessionRoute, usable, alertOn
             )
         }
         // Build #91: the landscape map gets the same fix.
         landLiveMap?.onFix(
             f, sessionActive, currentSpd, sessionDist / 1609.34,
-            sessionSeconds(), sessionRoute, usable
+            sessionSeconds(), sessionRoute, usable, alertOn
         )
 
         setSdot("active")
@@ -1826,19 +1826,27 @@ class MainActivity : Activity() {
         checkSpeedAlert(currentSpd)
     }
 
-    /** Alert fires on true GPS speed, never on the IMU interpolation. */
+    /** Alert fires on true GPS speed, never on the IMU interpolation.
+     * Build #102: the over/under latch is the pure speedAlertLatch
+     * (Models.kt) — same rule as before (rises at the limit, clears
+     * 2 mph below it), now shared with the harness. The latched
+     * state is also mirrored to both live maps, so their speed
+     * numbers flash red while over — same verdict as the banner and
+     * the beep, no second threshold. */
     private fun checkSpeedAlert(spdMph: Double) {
         val banner = binding.alertBanner
+        val wasOn = alertOn
+        alertOn = speedAlertLatch(alertOn, spdMph, alertMph)
         if (alertMph <= 0) {
             banner.visibility = View.GONE
             alertFlashAnimator?.cancel()
-            alertOn = false
+            // Build #102: limit off stops the map flash at once, even
+            // between fixes (the next onFix would do it anyway).
+            if (::liveMap.isInitialized) liveMap.setSpeedAlertOver(false)
+            landLiveMap?.setSpeedAlertOver(false)
             return
         }
-        val limit = alertMph
-        val over = spdMph >= limit
-        if (over && !alertOn) {
-            alertOn = true
+        if (alertOn && !wasOn) {
             banner.text = "⚠ OVER ${trimNum(alertMph)} MPH"
             banner.visibility = View.VISIBLE
             alertFlashAnimator?.cancel()
@@ -1849,12 +1857,14 @@ class MainActivity : Activity() {
                 start()
             }
             beep()
-        } else if (!over && spdMph < limit - 2) {
-            alertOn = false
+        } else if (!alertOn && wasOn) {
             alertFlashAnimator?.cancel()
             banner.alpha = 1f
             banner.visibility = View.GONE
         }
+        // Build #102: mirror the latched state on both live maps.
+        if (::liveMap.isInitialized) liveMap.setSpeedAlertOver(alertOn)
+        landLiveMap?.setSpeedAlertOver(alertOn)
     }
 
     private fun beep() {

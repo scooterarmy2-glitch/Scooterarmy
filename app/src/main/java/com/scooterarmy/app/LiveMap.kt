@@ -78,13 +78,33 @@ class LiveMap(
     private val timeChip: View? = root.findViewById(R.id.liveTimeChip)
 
     private val density = map.context.resources.displayMetrics.density
-    private val routeLine = Polyline().apply {
+    // Build #102: thicker CASED route line in Path mode (same fix as
+    // the route dialog — Dec 1 truck test: parts of the 4dp line went
+    // missing at the wide fit view). Dark casing (11dp) under the blue
+    // line (7dp), both one continuous Path (usePath=true).
+    private val routeLineCasing = Polyline(map, true).apply {
+        color = Color.parseColor("#07172f")
+        width = 11f * density
+    }
+    private val routeLine = Polyline(map, true).apply {
         color = Color.parseColor("#00b4ff")
-        width = 4f * density
+        width = 7f * density
     }
     private val positionOverlay = PositionOverlay()
     private var startMarker: Marker? = null
     private var endMarker: Marker? = null
+    /** Speed-alert flash (Build #102): while the alert is over, the
+     * speed number flashes RED (same 500ms alpha pulse as the main
+     * banner). The animator is the running state — null means the
+     * number is normal white. Cancelled in onHidden() and
+     * onDestroy(), so a red flashing number can never survive
+     * leaving the page or a rotation. */
+    private var speedAlertAnimator: android.animation.ObjectAnimator? = null
+    /** Build #102: true while this map instance is visible (set in
+     * onShown, cleared in onHidden). Fixes keep arriving while the
+     * page is hidden, and a hidden flash must never start — onFix
+     * only flashes when visible (speedAlertFlashNext). */
+    private var mapVisible = false
     private var lastRouteSize = -1
     private var recording = false
     /** Camera follow state (Build #95): FOLLOWING while a ride is
@@ -156,6 +176,7 @@ class LiveMap(
         // zoom the map allows, pinch-in to 18 unchanged.
         map.controller.setCenter(GeoPoint(37.006, -85.921))
         map.controller.setZoom(15.0)
+        map.overlays.add(routeLineCasing)
         map.overlays.add(routeLine)
         // Build #89: street labels above the live route — same
         // reference overlay as the route dialog (added after the route
@@ -240,6 +261,7 @@ class LiveMap(
      * recording → follow-until-pan (#95), idle → nothing moves on
      * its own (#94). */
     fun onShown() {
+        mapVisible = true
         val fix = lastFix
         if (fix != null) {
             pendingOpenCenter = false
@@ -255,9 +277,13 @@ class LiveMap(
      * the speedo, or the landscape embed just disappeared). A
      * pending first-fix center is dropped: a fix that arrives while
      * the map is hidden must not center it behind the user's back —
-     * the next open centers on the last fix anyway. */
+     * the next open centers on the last fix anyway. Build #102: the
+     * speed-alert flash stops too — a red flashing number must never
+     * survive leaving the page. */
     fun onHidden() {
+        mapVisible = false
         pendingOpenCenter = false
+        setSpeedAlertOver(false)
     }
 
     fun onResume() = map.onResume()
@@ -277,12 +303,55 @@ class LiveMap(
     fun refresh() {
         map.invalidate()
     }
-    fun onDestroy() = map.onDetach()
+    fun onDestroy() {
+        setSpeedAlertOver(false)
+        map.onDetach()
+    }
+
+    /**
+     * Build #102 — mirror the speed alert on the live-map speed
+     * number. `over` is MainActivity's latched verdict from
+     * checkSpeedAlert (same state as the banner and the beep — no
+     * second threshold is computed here). The flash itself follows
+     * speedAlertFlashNext: it runs only while over AND this map is
+     * visible, so a fix (or a limit change) arriving while hidden
+     * can never start a flash behind the user's back. While
+     * flashing, the number turns red and pulses (500ms alpha
+     * 1↔0.55, same as the banner); back under, the white color and
+     * alpha 1 are restored and the animator is cancelled.
+     * Idempotent: called on every fix and from checkSpeedAlert, it
+     * only starts the animator on the rising edge and only restores
+     * on the falling edge. No beep — the banner owns that.
+     */
+    fun setSpeedAlertOver(over: Boolean) {
+        val num = speedVal ?: return
+        if (speedAlertFlashNext(over, !mapVisible)) {
+            if (speedAlertAnimator == null) {
+                num.setTextColor(Color.parseColor("#ff2d1a"))
+                speedAlertAnimator =
+                    android.animation.ObjectAnimator.ofFloat(num, "alpha", 1f, 0.55f).apply {
+                        duration = 500
+                        repeatMode = android.animation.ValueAnimator.REVERSE
+                        repeatCount = android.animation.ValueAnimator.INFINITE
+                        start()
+                    }
+            }
+        } else {
+            speedAlertAnimator?.cancel()
+            speedAlertAnimator = null
+            num.setTextColor(Color.WHITE)
+            num.alpha = 1f
+        }
+    }
 
     /** Called on every GPS fix from MainActivity.handleFix. `usable`
      * is handleFix's own verdict (Doppler speed present, accuracy
      * within ACC_REJECT, no speed-accuracy rejection, no spike) —
-     * passed in so the camera never chases a bad fix. */
+     * passed in so the camera never chases a bad fix. `speedAlertOver`
+     * is MainActivity's latched alert verdict for THIS fix
+     * (checkSpeedAlert already ran in updateSpeedDisplay, earlier
+     * in the same fix) — the map flashes the speed number red while
+     * over, same state as the banner and the beep. */
     fun onFix(
         f: FixData,
         recording: Boolean,
@@ -290,9 +359,13 @@ class LiveMap(
         distMi: Double,
         rideSeconds: Int,
         route: List<RoutePoint>,
-        usable: Boolean
+        usable: Boolean,
+        speedAlertOver: Boolean
     ) {
         speedVal?.text = "${speedMph.roundToInt()} mph"
+        // Build #102: mirror the speed alert on the number
+        // (setSpeedAlertOver enforces the visible-only rule).
+        setSpeedAlertOver(speedAlertOver)
         distVal?.text = String.format(Locale.US, "%.1f mi", distMi)
         timeVal?.text = fmtDur(rideSeconds)
         val pos = GeoPoint(f.lat, f.lon)
@@ -313,6 +386,7 @@ class LiveMap(
         positionOverlay.setPosition(pos, if (speedMph >= 1.0) f.bearingDeg else null)
         if (recording && route.size != lastRouteSize) {
             lastRouteSize = route.size
+            routeLineCasing.setPoints(route.map { GeoPoint(it.lat, it.lon) })
             routeLine.setPoints(route.map { GeoPoint(it.lat, it.lon) })
             if (startMarker == null && route.isNotEmpty()) {
                 val first = route.first()
@@ -353,6 +427,7 @@ class LiveMap(
         startMarker = null
         endMarker = null
         lastRouteSize = -1
+        routeLineCasing.setPoints(emptyList())
         routeLine.setPoints(emptyList())
         // Build #95: a new ride starts following immediately — and
         // snaps to the rider at once on the last real fix (never the

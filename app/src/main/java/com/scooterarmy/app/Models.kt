@@ -16,7 +16,7 @@ import kotlin.math.roundToInt
  * derive the label from BuildConfig.VERSION_CODE again: VERSION_CODE is 5
  * (the Play version code), so the header read "Build 5" on Builds #81/#82
  * even though the APK was Build #81/#82. Bump this constant every build. */
-const val BUILD_NUMBER = 101
+const val BUILD_NUMBER = 102
 
 /** Build #88 add-on: the "#" in "#SAMO" flashes while a ride is
  * recording — full blue <-> dimmed blue (the same rhythm as the STOP
@@ -764,6 +764,27 @@ fun rideSecondsFor(startMs: Long?, nowMs: Long): Int {
     if (startMs == null) return 0
     return Math.round((nowMs - startMs) / 1000.0).toInt()
 }
+
+/**
+ * Speed-alert latch (Build #102) — the single over/under rule, shared
+ * by MainActivity.checkSpeedAlert and the harness. `alertOn` is the
+ * latched state: it rises the moment true GPS speed reaches the limit
+ * and only clears 2 mph BELOW the limit (hysteresis, so the banner
+ * and the map flash don't flicker at the boundary). A limit of 0 or
+ * less means the alert is off — never on.
+ */
+fun speedAlertLatch(alertOn: Boolean, spdMph: Double, limitMph: Double): Boolean {
+    if (limitMph <= 0) return false
+    return if (alertOn) spdMph >= limitMph - 2 else spdMph >= limitMph
+}
+
+/**
+ * Live-map speed-number flash state (Build #102): the number flashes
+ * red exactly while the alert is over — and never while the map is
+ * hidden (leaving the page cancels the flash even mid-alert; the next
+ * fix re-applies it if still over).
+ */
+fun speedAlertFlashNext(over: Boolean, hidden: Boolean): Boolean = over && !hidden
 
 fun rideName(date: Date): String =
     SimpleDateFormat("EEE, MMM d hh:mm a", Locale.US).format(date)

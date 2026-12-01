@@ -305,10 +305,25 @@ object RouteMapDialog {
         map.controller.setZoom(15.0)
 
         val points = ride.route.map { GeoPoint(it.lat, it.lon) }
-        val line = Polyline().apply {
+        // Build #102: thicker CASED route line in Path mode. The Dec 1
+        // truck test showed parts of the 4dp blue line missing at the
+        // fit-to-route wide view — zooming in showed the whole route,
+        // so the data is complete and this is display-only. The dark
+        // casing (11dp) goes down first, the blue line (7dp) on top
+        // of it, both drawn as one continuous Path (Polyline(map,
+        // true)) so no per-segment clipping edge case can drop a
+        // stretch of the line.
+        val density = context.resources.displayMetrics.density
+        val casing = Polyline(map, true).apply {
+            setPoints(points)
+            color = Color.parseColor("#07172f")
+            width = 11f * density
+        }
+        map.overlays.add(casing)
+        val line = Polyline(map, true).apply {
             setPoints(points)
             color = Color.parseColor("#00b4ff")
-            width = 4f * context.resources.displayMetrics.density
+            width = 7f * density
         }
         map.overlays.add(line)
         // Build #89: street labels ABOVE the route — the labels are
