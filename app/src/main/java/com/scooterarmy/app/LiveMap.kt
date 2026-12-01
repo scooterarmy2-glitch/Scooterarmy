@@ -43,8 +43,9 @@ fun liveStatusText(recording: Boolean, idleMin: Int): String {
  * button is tapped. The position dot and the route line still update
  * live on every fix, so the rider's progress is always visible.
  * When not recording it shows just the current position, no trail, no
- * LIVE badge, no End pin. The End pin appears only once the ride is
- * stopped.
+ * LIVE badge, no End pin. Build #104: the End pin is gone entirely —
+ * the route (and both pins) clear off the map the moment the ride
+ * stops; the saved route lives in View Route, not here.
  *
  * Touch note (Build #85): the page is a direct child of rootLayout, NOT
  * a ViewPager2 page any more (the pager is gone since Build #81) — the
@@ -444,12 +445,20 @@ class LiveMap(
         // Build #95: following ends with the ride — the camera never
         // moves on its own again until the next ride starts.
         followMode = followOnSessionStop()
-        val last = routeLine.points.lastOrNull()
-        if (last != null && endMarker == null) {
-            endMarker = RouteMapDialog.pinMarker(
-                map, last, Color.parseColor("#ff2200"), "End"
-            ).also { map.overlays.add(it) }
-        }
+        // Build #104: the finished route clears off the live map when
+        // the ride stops — the trace must not linger after STOP. Both
+        // polylines are emptied and BOTH markers come off, so no lone
+        // red End pin (and no green Start pin) floats on an empty map
+        // with no route. The End marker is no longer added at stop.
+        // The saved route still shows in View Route — that is the log
+        // dialog, untouched — and the rider position dot stays.
+        startMarker?.let { map.overlays.remove(it) }
+        endMarker?.let { map.overlays.remove(it) }
+        startMarker = null
+        endMarker = null
+        lastRouteSize = -1
+        routeLineCasing.setPoints(emptyList())
+        routeLine.setPoints(emptyList())
         // Build #101: STOP resets the RIDE TIME chip to 0:00 at once —
         // the chip must ONLY count while a ride is started. MainActivity
         // clears the session start too, so the next onFix writes 0:00

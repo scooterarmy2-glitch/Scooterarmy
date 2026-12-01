@@ -169,7 +169,7 @@ class MainActivity : Activity() {
     private val uiHandler = Handler(Looper.getMainLooper())
 
     private var flashAnimator: android.animation.ObjectAnimator? = null
-    private var alertFlashAnimator: android.animation.ObjectAnimator? = null
+    private var spdAlertAnimator: android.animation.ObjectAnimator? = null
     private var stopPulseAnimator: android.animation.ObjectAnimator? = null
     // Build #88 add-on: the "#" in "#SAMO" flashes while a ride is
     // recording (alpha pulse on brandHash), steady at all other times.
@@ -609,11 +609,11 @@ class MainActivity : Activity() {
         // The four pulse/flash animators repeat forever; if any is still
         // running it holds its View (and the Activity) past destroy.
         flashAnimator?.cancel()
-        alertFlashAnimator?.cancel()
+        spdAlertAnimator?.cancel()
         stopPulseAnimator?.cancel()
         brandFlashAnimator?.cancel()
         flashAnimator = null
-        alertFlashAnimator = null
+        spdAlertAnimator = null
         stopPulseAnimator = null
         brandFlashAnimator = null
         try { toneGen?.release() } catch (_: Exception) {}
@@ -1375,13 +1375,9 @@ class MainActivity : Activity() {
         // Build #87: the speed digit is white at normal speeds and
         // turns LED blue, then LED red, as it nears the gauge max —
         // red past 85% is over-limit, which is where red belongs.
-        binding.spdNum.setTextColor(
-            when {
-                ratio > 0.85 -> Color.parseColor("#ff2d1a")
-                ratio > 0.6 -> Color.parseColor("#00b4ff")
-                else -> Color.WHITE
-            }
-        )
+        // Build #104: the rule lives in Models.speedDigitColorHex,
+        // so the alert-flash restore and the display agree exactly.
+        binding.spdNum.setTextColor(Color.parseColor(speedDigitColorHex(ratio)))
         // LED glow follows the speed color — bright blue, red at the top.
         val glowColor = if (ratio > 0.85) Color.parseColor("#ff2d1a")
             else Color.parseColor("#00b4ff")
@@ -1831,40 +1827,66 @@ class MainActivity : Activity() {
      * (Models.kt) — same rule as before (rises at the limit, clears
      * 2 mph below it), now shared with the harness. The latched
      * state is also mirrored to both live maps, so their speed
-     * numbers flash red while over — same verdict as the banner and
-     * the beep, no second threshold. */
+     * numbers flash red while over — same verdict as the beep, no
+     * second threshold. Build #104: the big over-speed BANNER is
+     * gone (Casey Dec 1: "instead of flashing that big banner just
+     * make the speedometer flash red") — the main dial's big speed
+     * number flashes red instead, via setSpdAlertFlash below. The
+     * beep is unchanged: once, on the rising edge, honoring the
+     * Settings beep switch. */
     private fun checkSpeedAlert(spdMph: Double) {
-        val banner = binding.alertBanner
         val wasOn = alertOn
         alertOn = speedAlertLatch(alertOn, spdMph, alertMph)
-        if (alertMph <= 0) {
-            banner.visibility = View.GONE
-            alertFlashAnimator?.cancel()
-            // Build #102: limit off stops the map flash at once, even
-            // between fixes (the next onFix would do it anyway).
-            if (::liveMap.isInitialized) liveMap.setSpeedAlertOver(false)
-            landLiveMap?.setSpeedAlertOver(false)
-            return
-        }
-        if (alertOn && !wasOn) {
-            banner.text = "⚠ OVER ${trimNum(alertMph)} MPH"
-            banner.visibility = View.VISIBLE
-            alertFlashAnimator?.cancel()
-            alertFlashAnimator = android.animation.ObjectAnimator.ofFloat(banner, "alpha", 1f, 0.55f).apply {
-                duration = 500
-                repeatMode = android.animation.ValueAnimator.REVERSE
-                repeatCount = android.animation.ValueAnimator.INFINITE
-                start()
-            }
-            beep()
-        } else if (!alertOn && wasOn) {
-            alertFlashAnimator?.cancel()
-            banner.alpha = 1f
-            banner.visibility = View.GONE
-        }
+        if (alertOn && !wasOn) beep()
+        // Build #104: flash the big speed number red while over.
+        // Idempotent — starts the pulse only on the rising edge,
+        // restores the ratio color on the falling edge. Also covers
+        // the limit-set-to-0 case at once, even between fixes.
+        setSpdAlertFlash(alertOn)
         // Build #102: mirror the latched state on both live maps.
         if (::liveMap.isInitialized) liveMap.setSpeedAlertOver(alertOn)
         landLiveMap?.setSpeedAlertOver(alertOn)
+    }
+
+    /** Build #104: flash the main dial's big speed number (spdNum)
+     * red while over the speed-alert limit — the banner's
+     * replacement. Same 500ms 1↔0.55 REVERSE INFINITE pulse as the
+     * live-map chip and the old banner, same red #ff2d1a, red glow
+     * to match. Idempotent: called on every fix; the animator
+     * starts only on the rising edge, and the falling edge (only
+     * when a pulse is actually running) cancels it, restores alpha
+     * 1 and re-applies the Build #87 ratio color + glow from true
+     * GPS speed — the next fix re-applies it from the bridged
+     * display speed anyway. No beep — checkSpeedAlert owns that. */
+    private fun setSpdAlertFlash(over: Boolean) {
+        if (over) {
+            binding.spdNum.setTextColor(Color.parseColor("#ff2d1a"))
+            binding.spdNum.setShadowLayer(
+                16f * resources.displayMetrics.density, 0f, 0f,
+                Color.parseColor("#ff2d1a")
+            )
+            if (spdAlertAnimator == null) {
+                spdAlertAnimator = android.animation.ObjectAnimator.ofFloat(
+                    binding.spdNum, "alpha", 1f, 0.55f
+                ).apply {
+                    duration = 500
+                    repeatMode = android.animation.ValueAnimator.REVERSE
+                    repeatCount = android.animation.ValueAnimator.INFINITE
+                    start()
+                }
+            }
+        } else if (spdAlertAnimator != null) {
+            spdAlertAnimator?.cancel()
+            spdAlertAnimator = null
+            binding.spdNum.alpha = 1f
+            val ratio = currentSpd / maxSpd()
+            binding.spdNum.setTextColor(Color.parseColor(speedDigitColorHex(ratio)))
+            val glowColor = if (ratio > 0.85) Color.parseColor("#ff2d1a")
+                else Color.parseColor("#00b4ff")
+            binding.spdNum.setShadowLayer(
+                16f * resources.displayMetrics.density, 0f, 0f, glowColor
+            )
+        }
     }
 
     private fun beep() {
