@@ -1,8 +1,11 @@
 package com.scooterarmy.app
 
 import android.app.Activity
+import android.graphics.Color
 import android.os.Bundle
+import android.view.View
 import android.widget.SeekBar
+import android.widget.Toast
 import com.scooterarmy.app.databinding.ActivitySettingsBinding
 import kotlin.math.roundToInt
 
@@ -19,6 +22,7 @@ class SettingsActivity : Activity() {
 
     private lateinit var binding: ActivitySettingsBinding
     private lateinit var settings: AppSettings
+    private lateinit var licenseStore: LicenseStore
 
     /** True while loadAll() is pushing stored values into the UI — listeners
      *  must not treat those as user edits. */
@@ -32,6 +36,7 @@ class SettingsActivity : Activity() {
         // background) — the carbon-weave photo and the Background option
         // are gone, so there is nothing to apply and no scrim to fight.
         settings = AppSettings(this)
+        licenseStore = LicenseStore(this)
         // Build #81: visible build identifier — "Build 81 • v1.1.0" —
         // so any screenshot proves which build is installed.
         binding.buildLabel.text =
@@ -140,7 +145,63 @@ class SettingsActivity : Activity() {
         }
         binding.doneBtn.setOnClickListener { finish() }
 
+        // ── License (Build #105) ──
+        binding.licActivateBtn.setOnClickListener { attemptActivate() }
+        refreshLicense()
+
         loadAll()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // Trial days tick down and activation can land elsewhere —
+        // the license section always shows the persisted truth.
+        if (::licenseStore.isInitialized) refreshLicense()
+    }
+
+    /** License section from persisted state: status line, and the
+     *  code row only while not activated. */
+    private fun refreshLicense() {
+        val decision = licenseStore.cachedDecision(System.currentTimeMillis())
+        binding.licStatus.text =
+            licenseStatusText(decision, System.currentTimeMillis())
+        binding.licCodeRow.visibility =
+            if (decision.state == AccessState.ACTIVATED) View.GONE else View.VISIBLE
+    }
+
+    private fun attemptActivate() {
+        val code = normalizeCodeInput(binding.licCodeInp.text.toString())
+        if (code.isBlank()) {
+            setLicMsg("Enter your code first.", error = true)
+            return
+        }
+        binding.licActivateBtn.isEnabled = false
+        setLicMsg("Activating…", error = false)
+        LicenseClient.activate(code, licenseStore.deviceId()) { result ->
+            binding.licActivateBtn.isEnabled = true
+            if (result.ok) {
+                licenseStore.recordActivation(result.licensedTo)
+                binding.licCodeInp.setText("")
+                setLicMsg("Activated — yours for good ✓", error = false)
+                refreshLicense()
+                val who = result.licensedTo
+                Toast.makeText(
+                    this,
+                    if (who.isNullOrBlank()) "Activated — yours for good ✓"
+                    else "Activated — licensed to $who ✓",
+                    Toast.LENGTH_LONG
+                ).show()
+            } else {
+                setLicMsg(activateErrorMessage(result.error), error = true)
+            }
+        }
+    }
+
+    private fun setLicMsg(text: String, error: Boolean) {
+        binding.licMsg.text = text
+        binding.licMsg.setTextColor(
+            Color.parseColor(if (error) "#ff5533" else "#00b4ff")
+        )
     }
 
     /** Push every stored value into the UI. */

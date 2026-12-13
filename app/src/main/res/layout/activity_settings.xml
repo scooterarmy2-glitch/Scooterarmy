@@ -39,6 +39,83 @@
                 android:textColor="#aaaaaa"
                 android:textSize="11sp" />
 
+            <!-- LICENSE (Build #105): trial status / Licensed to + code
+                 entry. First section so a trial user finds it without
+                 hunting; once activated it is just the Licensed-to line. -->
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="24dp"
+                android:fontFamily="@font/orbitron_700"
+                android:letterSpacing="0.2"
+                android:text="LICENSE"
+                android:textColor="#00b4ff"
+                android:shadowColor="#aa00b4ff"
+                android:shadowDx="0"
+                android:shadowDy="0"
+                android:shadowRadius="10"
+                android:textSize="12sp" />
+
+            <TextView
+                android:id="@+id/licStatus"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:fontFamily="@font/share_tech_mono"
+                android:text=""
+                android:textColor="#aaaaaa"
+                android:textSize="11sp" />
+
+            <LinearLayout
+                android:id="@+id/licCodeRow"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <EditText
+                    android:id="@+id/licCodeInp"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:background="@drawable/input_bg"
+                    android:fontFamily="@font/orbitron_700"
+                    android:gravity="center"
+                    android:hint="SAMO-XXXX-XXXX"
+                    android:inputType="textCapCharacters|textNoSuggestions"
+                    android:letterSpacing="0.1"
+                    android:padding="12dp"
+                    android:singleLine="true"
+                    android:textColor="@color/text"
+                    android:textColorHint="#666666"
+                    android:textSize="14sp" />
+
+                <Button
+                    android:id="@+id/licActivateBtn"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginLeft="10dp"
+                    android:background="@drawable/btn_primary"
+                    android:fontFamily="@font/orbitron_700"
+                    android:letterSpacing="0.15"
+                    android:paddingLeft="16dp"
+                    android:paddingRight="16dp"
+                    android:text="ACTIVATE"
+                    android:textColor="#ffffff"
+                    android:textSize="12sp" />
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/licMsg"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:fontFamily="@font/share_tech_mono"
+                android:text=""
+                android:textColor="#ff5533"
+                android:textSize="11sp" />
+
             <!-- SPEED RESPONSE -->
             <TextView
                 android:layout_width="wrap_content"

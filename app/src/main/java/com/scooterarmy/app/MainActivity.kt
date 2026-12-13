@@ -28,7 +28,9 @@ import android.view.View
 import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
 import android.widget.Button
+import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.TextView
 import android.widget.Toast
 import com.google.android.gms.common.ConnectionResult
 import com.google.android.gms.common.GoogleApiAvailability
@@ -85,6 +87,26 @@ class MainActivity : Activity() {
     private lateinit var liveRoot: View
     /** True while the live map is the visible page. */
     private var liveMapVisible = false
+
+    // ── Trial / activation (Build #105) ─────────────────────────
+    private lateinit var licenseStore: LicenseStore
+    /** Current access decision (License.kt state machine). Starts
+     *  never-checked; onCreate immediately replaces it from cache. */
+    private var access: AccessDecision =
+        AccessDecision(AccessState.LOCKED_NEVER_CHECKED, null, null)
+    /** Lock page root (page_lock inflated as a direct child of
+     *  rootLayout, added last so it sits over everything) — GONE
+     *  unless the trial has ended / never checked in. */
+    private lateinit var lockRoot: View
+    private lateinit var lockTitle: TextView
+    private lateinit var lockMsg: TextView
+    private lateinit var lockPrice: TextView
+    private lateinit var lockStatus: TextView
+    private lateinit var lockCodeInp: EditText
+    private lateinit var lockActivateBtn: Button
+    private lateinit var lockRetryBtn: Button
+    /** One server check at a time (launch + resume + retry dedupe). */
+    private var licenseCheckInFlight = false
     /** Build #97: whether the landscape map column (landPanel) was
      * visible on the previous applyChromeVisibility pass. The
      * landscape embed's center-on-open fires ONLY on the false→true
@@ -192,6 +214,21 @@ class MainActivity : Activity() {
     private val fixAgeTick = object : Runnable {
         override fun run() {
             updateFixAge()
+            // Build #105: a lock deferred mid-ride/mid-run lands here
+            // once everything is idle again (≤1 s after the fact;
+            // stopSession/resetRun also apply it immediately).
+            if (access.locked && ::lockRoot.isInitialized &&
+                lockRoot.visibility != View.VISIBLE &&
+                lockShouldShow(access, sessionActive, state == RunState.IDLE)
+            ) applyAccess()
+            // Build #105: keep the trial chip's day count honest over
+            // a long session (it only ever counts down).
+            if (access.state == AccessState.TRIAL) {
+                access.trialEndMs?.let {
+                    binding.trialChip.text =
+                        trialChipText(trialDaysLeft(it, System.currentTimeMillis()))
+                }
+            }
             uiHandler.postDelayed(this, 1000)
         }
     }
@@ -250,6 +287,7 @@ class MainActivity : Activity() {
         setContentView(binding.root)
         store = LogStore(this)
         settings = AppSettings(this)
+        licenseStore = LicenseStore(this)
         imuBridge = ImuBridge(this)
         imuBridge.paramsProvider = { settings.bridgeParams }
         RouteMapDialog.configure(this)
@@ -365,7 +403,16 @@ class MainActivity : Activity() {
         // is actually running — no more "is it installed?" guessing.
         binding.buildTag.text = "Build $BUILD_NUMBER"
         setupLiveMapPage()
+        // Build #105: trial/activation. Decide from cache immediately
+        // (trial users see the app, expired/never-checked see the lock
+        // page), then ask the server — its answer is authoritative and
+        // a first-ever check is what starts the 7-day clock. Activated
+        // phones never check: no server, fully offline, forever.
+        setupLockPage()
+        access = licenseStore.cachedDecision(System.currentTimeMillis())
+        applyAccess()
         applyChromeVisibility()
+        if (!licenseStore.activated) checkLicenseServer()
 
         if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)
             != PackageManager.PERMISSION_GRANTED
@@ -402,6 +449,135 @@ class MainActivity : Activity() {
         // chrome is optional, the map + route + labels are the same).
         landLiveMap = LiveMap(binding.landPanel, onBack = {}) {
             settings.idleMin
+        }
+    }
+
+    // ── Trial / activation (Build #105) ─────────────────────────
+    // The lock page is a direct child of rootLayout added AFTER the
+    // live map page, so it draws over both. It is clickable/focusable
+    // (page_lock.xml) and dispatchTouchEvent skips swipe navigation
+    // while it is up, so nothing underneath is reachable. The GPS
+    // engine is untouched — the overlay gates the UI, and a lock
+    // never drops mid-ride or mid-run (lockShouldShow, License.kt).
+    private fun setupLockPage() {
+        lockRoot = layoutInflater.inflate(R.layout.page_lock, binding.rootLayout, false)
+        lockRoot.visibility = View.GONE
+        lockTitle = lockRoot.findViewById(R.id.lockTitle)
+        lockMsg = lockRoot.findViewById(R.id.lockMsg)
+        lockPrice = lockRoot.findViewById(R.id.lockPrice)
+        lockStatus = lockRoot.findViewById(R.id.lockStatus)
+        lockCodeInp = lockRoot.findViewById(R.id.lockCodeInp)
+        lockActivateBtn = lockRoot.findViewById(R.id.lockActivateBtn)
+        lockRetryBtn = lockRoot.findViewById(R.id.lockRetryBtn)
+        lockActivateBtn.setOnClickListener { attemptActivate() }
+        lockRetryBtn.setOnClickListener {
+            setLockStatus("Checking…", error = false)
+            checkLicenseServer { reached ->
+                if (!reached) {
+                    setLockStatus(
+                        "Still can't reach the server. Check your connection and try again.",
+                        error = true
+                    )
+                }
+            }
+        }
+        binding.rootLayout.addView(lockRoot)
+    }
+
+    /** Ask the backend for the truth. Unreachable = keep the cached
+     *  decision (offline trial grace / offline lock both stand). */
+    private fun checkLicenseServer(onDone: ((Boolean) -> Unit)? = null) {
+        if (licenseCheckInFlight) {
+            onDone?.invoke(false)
+            return
+        }
+        licenseCheckInFlight = true
+        LicenseClient.checkTrial(licenseStore.deviceId()) { result ->
+            licenseCheckInFlight = false
+            if (result != null) {
+                access = licenseStore.applyServerCheck(result, System.currentTimeMillis())
+                applyAccess()
+                applyChromeVisibility()
+            }
+            onDone?.invoke(result != null)
+        }
+    }
+
+    /** ACTIVATE on the lock page. */
+    private fun attemptActivate() {
+        val code = normalizeCodeInput(lockCodeInp.text.toString())
+        if (code.isBlank()) {
+            setLockStatus("Enter your code first.", error = true)
+            return
+        }
+        lockActivateBtn.isEnabled = false
+        setLockStatus("Activating…", error = false)
+        LicenseClient.activate(code, licenseStore.deviceId()) { result ->
+            lockActivateBtn.isEnabled = true
+            if (result.ok) {
+                licenseStore.recordActivation(result.licensedTo)
+                access = licenseStore.cachedDecision(System.currentTimeMillis())
+                lockCodeInp.setText("")
+                setLockStatus("", error = false)
+                applyAccess()
+                applyChromeVisibility()
+                val who = result.licensedTo
+                Toast.makeText(
+                    this,
+                    if (who.isNullOrBlank()) "Activated — yours for good ✓"
+                    else "Activated — licensed to $who ✓",
+                    Toast.LENGTH_LONG
+                ).show()
+            } else {
+                setLockStatus(activateErrorMessage(result.error), error = true)
+            }
+        }
+    }
+
+    private fun setLockStatus(text: String, error: Boolean) {
+        lockStatus.text = text
+        lockStatus.setTextColor(
+            Color.parseColor(if (error) "#ff5533" else "#aaaaaa")
+        )
+    }
+
+    /**
+     * Push the current access decision into the UI: trial chip text,
+     * lock overlay visibility + wording. Chip VISIBILITY lives in
+     * applyChromeVisibility (it follows the TOP SPEED chip's rules);
+     * this sets its text and owns the lock page. Safe to call before
+     * setupLockPage (guards the lateinit) and from any state change —
+     * a deferred lock lands here the moment ride/run go idle.
+     */
+    private fun applyAccess() {
+        if (access.state == AccessState.TRIAL) {
+            val end = access.trialEndMs
+            if (end != null) {
+                binding.trialChip.text =
+                    trialChipText(trialDaysLeft(end, System.currentTimeMillis()))
+            }
+        }
+        if (!::lockRoot.isInitialized) return
+        val show = lockShouldShow(access, sessionActive, state == RunState.IDLE)
+        if (show) {
+            when (access.state) {
+                AccessState.LOCKED_NEVER_CHECKED -> {
+                    lockTitle.text = "START YOUR FREE TRIAL"
+                    lockMsg.text = "Connect to the internet once to start your " +
+                        "free 7-day trial — or enter a code if you already bought one."
+                    lockPrice.text = "7 DAYS FREE · THEN $2.99 ONE TIME"
+                }
+                else -> {
+                    lockTitle.text = "FREE TRIAL ENDED"
+                    lockMsg.text = "Your 7-day free trial is over. " +
+                        "Enter your code to keep riding."
+                    lockPrice.text = "$2.99 ONE TIME — YOURS FOR GOOD"
+                }
+            }
+            lockRoot.visibility = View.VISIBLE
+            lockRoot.bringToFront()
+        } else {
+            lockRoot.visibility = View.GONE
         }
     }
 
@@ -497,6 +673,12 @@ class MainActivity : Activity() {
     }
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        // Build #105: while the lock page is up there is no swipe
+        // navigation — touches go to the lock page's own controls and
+        // the speedo/map behind it never switch pages.
+        if (::lockRoot.isInitialized && lockRoot.visibility == View.VISIBLE) {
+            return super.dispatchTouchEvent(ev)
+        }
         // Drag-release swipe tracking (Build #85, velocity gate Build
         // #98): the slow-swipe half. dispatchTouchEvent sees every
         // event before any child, and the ScrollView / gauge listeners
@@ -554,6 +736,14 @@ class MainActivity : Activity() {
         setImmersive()
         openingSettings = false
         openingLogs = false
+        // Build #105: activation may have happened in Settings while
+        // we were paused — re-read persisted state before the chrome
+        // pass so the trial chip/lock are right in the same frame.
+        // If still locked, retry the server: back in coverage, the
+        // app unlocks itself.
+        access = licenseStore.cachedDecision(System.currentTimeMillis())
+        applyAccess()
+        if (access.locked) checkLicenseServer()
         applySettings()
         // Build #80: re-assert the chrome state on every resume — the
         // header must be top-anchored and the boxes visible in portrait,
@@ -736,6 +926,13 @@ class MainActivity : Activity() {
         // landscape and portrait, as before.
         binding.topSpdBox.visibility =
             if (fullscreen || speedoOnlyToggle) gone else vis
+        // Build #105: the trial chip follows the TOP SPEED chip's
+        // visibility rules exactly (hidden in solo/fullscreen, shown
+        // in normal portrait and landscape) and only during the free
+        // trial. It is an overlay inside gaugeWrap, so it adds no
+        // height and the one-screen fit is untouched.
+        binding.trialChip.visibility =
+            if (access.state == AccessState.TRIAL && !fullscreen && !speedoOnlyToggle) vis else gone
         binding.landPanel.visibility = if (landscapePanel) vis else gone
         // Build #91: the landscape map was created while GONE — force
         // a tile re-request + redraw the moment it becomes visible,
@@ -1601,6 +1798,8 @@ class MainActivity : Activity() {
         binding.tgtInp.isEnabled = true
         binding.gauge.showTarget = false
         updateLandPanel()
+        // Build #105: run back to idle — a deferred lock lands now.
+        applyAccess()
     }
 
     private fun setProg(ratio: Double) {
@@ -1722,6 +1921,9 @@ class MainActivity : Activity() {
         }
         binding.sessLive.visibility = View.GONE
         applyChromeVisibility()
+        // Build #105: ride over — a lock deferred while recording
+        // lands now (no-op unless the trial ended mid-ride).
+        applyAccess()
 
         if (durSec < 5) {
             Toast.makeText(this, "Ride too short — not saved", Toast.LENGTH_SHORT).show()

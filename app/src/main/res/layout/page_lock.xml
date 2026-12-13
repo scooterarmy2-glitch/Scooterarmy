@@ -1,0 +1,170 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Build #105: trial/activation lock page. Inflated as a direct child
+     of rootLayout (like the live map page) and shown OVER everything
+     when the trial has ended or the phone has never checked in.
+     Clickable + focusable so no touch reaches the speedo underneath;
+     MainActivity also skips swipe navigation while it is up. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/lockRoot"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="#080808"
+    android:clickable="true"
+    android:elevation="12dp"
+    android:focusable="true">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center"
+        android:gravity="center_horizontal"
+        android:orientation="vertical"
+        android:paddingLeft="28dp"
+        android:paddingRight="28dp">
+
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:fontFamily="@font/orbitron_900"
+                android:letterSpacing="0.06"
+                android:shadowColor="#00b4ff"
+                android:shadowDx="0"
+                android:shadowDy="0"
+                android:shadowRadius="10"
+                android:text="#"
+                android:textColor="#00b4ff"
+                android:textSize="30sp" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:fontFamily="@font/orbitron_900"
+                android:letterSpacing="0.06"
+                android:shadowColor="#000000"
+                android:shadowDx="0"
+                android:shadowDy="1"
+                android:shadowRadius="3"
+                android:text="SAMO GPS"
+                android:textColor="@color/chrome"
+                android:textSize="30sp" />
+        </LinearLayout>
+
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="1dp"
+            android:layout_marginTop="18dp"
+            android:background="@drawable/header_divider" />
+
+        <TextView
+            android:id="@+id/lockTitle"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="22dp"
+            android:fontFamily="@font/orbitron_700"
+            android:gravity="center"
+            android:letterSpacing="0.2"
+            android:shadowColor="#aa00b4ff"
+            android:shadowDx="0"
+            android:shadowDy="0"
+            android:shadowRadius="10"
+            android:text="FREE TRIAL ENDED"
+            android:textColor="#00b4ff"
+            android:textSize="16sp" />
+
+        <TextView
+            android:id="@+id/lockMsg"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:fontFamily="@font/share_tech_mono"
+            android:gravity="center"
+            android:text="Your 7-day free trial is over. Enter your code to keep riding."
+            android:textColor="#cccccc"
+            android:textSize="12sp" />
+
+        <TextView
+            android:id="@+id/lockPrice"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:fontFamily="@font/orbitron_900"
+            android:gravity="center"
+            android:letterSpacing="0.05"
+            android:shadowColor="#00b4ff"
+            android:shadowDx="0"
+            android:shadowDy="0"
+            android:shadowRadius="14"
+            android:text="$2.99 ONE TIME — YOURS FOR GOOD"
+            android:textColor="#ffffff"
+            android:textSize="15sp" />
+
+        <EditText
+            android:id="@+id/lockCodeInp"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="22dp"
+            android:background="@drawable/input_bg"
+            android:fontFamily="@font/orbitron_700"
+            android:gravity="center"
+            android:hint="SAMO-XXXX-XXXX"
+            android:inputType="textCapCharacters|textNoSuggestions"
+            android:letterSpacing="0.1"
+            android:padding="14dp"
+            android:singleLine="true"
+            android:textColor="@color/text"
+            android:textColorHint="#666666"
+            android:textSize="16sp" />
+
+        <Button
+            android:id="@+id/lockActivateBtn"
+            android:layout_width="match_parent"
+            android:layout_height="52dp"
+            android:layout_marginTop="12dp"
+            android:background="@drawable/btn_primary"
+            android:fontFamily="@font/orbitron_700"
+            android:letterSpacing="0.15"
+            android:text="ACTIVATE"
+            android:textColor="#ffffff"
+            android:textSize="14sp" />
+
+        <Button
+            android:id="@+id/lockRetryBtn"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:layout_marginTop="10dp"
+            android:background="@drawable/btn_gray"
+            android:fontFamily="@font/orbitron_700"
+            android:letterSpacing="0.15"
+            android:text="RETRY CONNECTION"
+            android:textColor="#cccccc"
+            android:textSize="12sp" />
+
+        <TextView
+            android:id="@+id/lockStatus"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            android:fontFamily="@font/share_tech_mono"
+            android:gravity="center"
+            android:minLines="2"
+            android:text=""
+            android:textColor="#ff5533"
+            android:textSize="11sp" />
+
+        <TextView
+            android:id="@+id/lockSupport"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:fontFamily="@font/share_tech_mono"
+            android:gravity="center"
+            android:text="New phone or lost code? Email samogpsapp@gmail.com"
+            android:textColor="#888888"
+            android:textSize="11sp" />
+    </LinearLayout>
+</FrameLayout>
