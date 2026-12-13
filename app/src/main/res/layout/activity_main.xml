@@ -253,6 +253,35 @@
                             android:textSize="7sp" />
                     </LinearLayout>
 
+                    <!-- Build #105: trial indicator chip. An overlay inside
+                         gaugeWrap (like the TOP SPEED chip), so it adds
+                         ZERO height to the column — the one-screen fit
+                         math is untouched in every state. Shown only
+                         during the free trial, hidden in solo/fullscreen
+                         exactly like the TOP SPEED chip, and gone for
+                         good once activated. -->
+                    <TextView
+                        android:id="@+id/trialChip"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_gravity="top|left"
+                        android:layout_marginTop="18dp"
+                        android:layout_marginLeft="12dp"
+                        android:background="@drawable/top_spd_bg"
+                        android:elevation="4dp"
+                        android:fontFamily="@font/orbitron_700"
+                        android:letterSpacing="0.15"
+                        android:outlineAmbientShadowColor="#00b4ff"
+                        android:outlineSpotShadowColor="#00b4ff"
+                        android:paddingLeft="8dp"
+                        android:paddingTop="5dp"
+                        android:paddingRight="8dp"
+                        android:paddingBottom="5dp"
+                        android:text="TRIAL"
+                        android:textColor="#00b4ff"
+                        android:textSize="9sp"
+                        android:visibility="gone" />
+
                     <LinearLayout
                         android:id="@+id/gpsWait"
                         android:layout_width="wrap_content"
